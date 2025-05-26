@@ -1,4 +1,4 @@
 - [[Home]]
 - [[Data]]
-- [[[Network optimisation]]
+- [[Network optimisation]]
 - [[Public Transport]]
