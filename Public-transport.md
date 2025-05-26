@@ -12,7 +12,7 @@ To sum up:
 | NS-long | L | NS trip longer than ~9km |
 | Non-NS | O | short transfer < 35 min between check-ins |
 | Non-NS | R | long transfer >= 35 min between check-ins |
-| Transfer | T | |
+| Transfer | T | transfers between operators |
 
 ### Create OD-matrices per operator
 Per operator, we'll create OD-matrices. To that end, we'll create subsets of the routable public transport network with only the links that correspond to that operator, within the relevant time window. From those sets, an impedance matrix is created using [Dijkstra's algorithm](https://github.com/ObjectVision/GeoDMS/wiki/Impedance-general), based on the least travel time over Time-Place-Route relations. This means that from each stop of that operator to any other stop visited by that operator, the fastest path is calculated, restricted by the overall maximum public transport travel time. However, only the network of the chosen operator can be used. This means that most of the stops cannot be reached, and transfers are not allowed. One can only travel over routes. This setup is deliberately chosen to create a limited set of travel options, which later can be combined with sets, between which a parametrised number of transfers are allowed. An additional attribute that accumulates the actual travelled distance is output in the impedance matrix. As all combinations of stops are considered in this OD-matrix, the set will be filtered to omit travel to itself, and for _R_ and _O_ when the pair lies abroad or if the start and end stops are in the same stop-cluster (e.g. a train station consists of multiple train platforms, which are independent stops in the GTFS-dataset).
