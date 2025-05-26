@@ -6,7 +6,7 @@ In monetary terms, public transport in the Netherlands can be divided into NS an
 
 To sum up:
 
-| Name | Abbreviation. | Remarks|
+| Operator Name | Abbreviation. | Remarks|
 | - | - | - |
 | NS-short | K | first ~9 km of a NS trip | 
 | NS-long | L | NS trip longer than ~9km |
