@@ -1,0 +1,12 @@
+- Infrastructure
+  - OSM
+  - GTFS
+  - TomTom congestion data
+  - Fietstelweek
+  - NS stations
+  - Price model information
+- Regional units
+- Locations
+  - Regional unit, weighted centroids
+  - Hospitals
+  - ...
