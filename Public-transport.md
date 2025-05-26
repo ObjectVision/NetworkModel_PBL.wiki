@@ -23,26 +23,18 @@ After calculating this set, the costs of that journey will be calculated per OD-
 To accommodate transfers, we allow travellers to walk in a straight line between stops contained by a parametrised distance (using [join_near_values](https://github.com/ObjectVision/GeoDMS/wiki/join_near_values-function)). In addition to walking time, we also add waiting at stops to connect with all possible connecting trips. Afterwards, we filter out all invalid transfers, i.e. transfers which take longer than would fit the corresponding connecting trip. We calculate transfers between each operator group (e.g. R to R, R to O, O to L, etc.).
 
 ### Chain generation
-To allow 
+At this point, all building blocks needed to create a public transport journey are prepared. We can now weave all possible route options together, i.e. weave all cost operators. There are many space-time events and many potential options to travel over this three-dimensional network, which means that computer memory becomes an issue in this exploding realm of possibilities. However, there are also many options which are not allowed and should therefore not be considered (and thus not calculated). For this reason, we developed a set of all possible combinations of the operator groups with themselves, and iteratively we combine that result again with the operators up to the maximum number of transfers allowed. This set is then filtered by omitting all unallowed combinations: K and L are not allowed to follow each other directly, and K may not be followed by another K, and if a chain has an O, then R should always precede it. While these rules determine the final chain, a subchain of OO should be calculated as it can be combined with R preceding it. 
 
+As all allowed chain components are defined, we combine left-hand operators with right-hand operators with the correct transfer in between. This is done by first joining the left domain with the left-hand side of the transfer using the unique toTime_Place_rel with the corresponding unique fromTime_Place_rel in the transfer set. The [Join equal values](https://github.com/ObjectVision/GeoDMS/wiki/Join_equal_values) operator uses a sparse representation of the Cartesian product of these two domains. The right-hand operator consequently joins this result. The resulting domain consists of all possible paths between all departure stops of the left-hand operator towards the arrival stops of the right-hand operator. Especially the R-O and O-O sets are vast. As we now have all possible paths, we can aggregate them based on minimising travel time or travel costs. 
 
-### Grammatica:
-zonder-OV-keten ::= voortransport
-voortransport ::= w | c 
-natransport ::= w | c
-NS-keten ::= k
-NS-keten ::= l+
-R-keten ::= (r | o)+ 
-P1 ::= R-keten  (NS-keten R-keten)*
-P2 ::= R-keten (NS-keten R-keten)* NS-keten
-P3 ::= NS-keten (R-keten NS-keten)*
-P4 ::= NS-keten (R-keten NS-keten)* R-keten
-OV-keten ::= P1 | P2 | P3 | P4
+Many journeys have the same travel time or costs; we therefore calculate a price-time score, which ensures that journeys that have the same price but are faster are chosen over slower journeys. Similarly, journeys with the same travel time but are cheaper are preferred over more expensive journeys.
 
+```
+PriceTimeScore := MinimiseCriterium == 'Price'
+                     ? price_augm*100  * max allowed total traveltime + traveltime
+                     : travel time * 10000 + price_augm * 100
 
+Price_augm := PT_price + transfer walking time * Transfer_Walking_Time_Costs + transfer waiting time * Transfer_Waiting_Time_Costs
+```
 
-First, we have to [[create routable network from GTFS-files|create a routable network from the GTFS-files]]. 
-- network based on time, place, and route identifiers 
-- Travel over routes using Dijkstra's algorithm
-- join modes
-- optimise using time or costs
+The set is condensed by first taking the unique values of the OD-pair_rel, which consists of the FromTime_Place_rel and the ToTime_Place_rel, and consequently using the [min_index](https://github.com/ObjectVision/GeoDMS/wiki/Min_index) to look up all relevant attributes, e.g., price, travel time, travel distance per modality, etc. Now that the first two operators are joined together, these steps will continue until all allowed operator combination chains are calculated. Next, all calculated chains are appended and this set is again condensed based on the price-time score. 
