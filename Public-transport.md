@@ -46,4 +46,4 @@ In the model parameters, all possible pre- and post-transport options are select
 All previous time-dependent steps were calculated within a rough time window (i.e., from the first departure moment to the last departure moment plus the maximum travel time). However, the goal of this analysis is to calculate departure at specific times (e.g., 07:00 h and 07:05 h). Therefore, we select a subset of the condensed public transport chain result set within an allowed window; all departure times that are less than or equal to the set departure time plus the maximum pre-transport time plus the maximum waiting time at home. To this subset, the pre-transport is joined in the same manner as the operators were joined. To this result, the post-transport is joined. Now the set could contain multiple pre- and post-transport paths (and modes), which means more condensing based on the price-time score. 
 
 ### add direct walking/biking 
-
+TBA
