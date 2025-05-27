@@ -6,7 +6,7 @@
   - NS stations: downloaded from [ArcGIS hub](https://hub.arcgis.com/datasets/822b7e9ad10e476e9092265416ad484d/explore?location=50.006768%2C8.947104%2C6.62)
   - Price model information
   - OV-fiets stations: obtained from PBL
-- Regional units: e.g. neighbourhoods, municipality, NUTS3. Downloaded from [CBS](https://www.cbs.nl/nl-nl/dossier/nederland-regionaal/geografische-data/cbs-gebiedsindelingen]
+- Regional units: e.g. neighbourhoods, municipality, NUTS3. Downloaded from [CBS](https://www.cbs.nl/nl-nl/dossier/nederland-regionaal/geografische-data/cbs-gebiedsindelingen)
 - Locations
   - Regional unit, weighted centroids
   - Hospitals
