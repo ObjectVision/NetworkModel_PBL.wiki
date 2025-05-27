@@ -12,8 +12,8 @@ The TomTom congestion data could be used via the TomTom network (which will be d
 per parameterised time (morning, noon, late evening), per moment (weekday, weekend, week, free, individual days)
 
 
-Network optimisation
+[[Network optimisation]]
 
-Dijkstra
+### Dijkstra
 
-Decay
+### Decay
