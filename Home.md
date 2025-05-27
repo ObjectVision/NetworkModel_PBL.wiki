@@ -2,5 +2,6 @@ This page describes the network model that simulates public transport, car, bike
 
 - [[Data]]
 - [[Network optimisation]]
-- [[Public transport]]
 - [[Private transport]]
+- [[Public transport]]
+
