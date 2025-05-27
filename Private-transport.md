@@ -6,7 +6,7 @@ The OpenStreetMap data is downloaded per area as a shapefile. In addition to usi
 The attribute of speed limit is not always included, and it is not always plausible. But it is essential to be included and plausible. Hence, we try to correct it. If the speed is defined and larger than zero and below 140 km/hr, it is deemed plausible. However, if not, we take the 90th percentile per road type (if that isn't defined, we take a parametrised low speed, e.g. 30 km/hr). Furthermore, some additional checks are included. If the resulting max speed is below 80 km/hr, and it is a motorway, the 90th percentile is also used. If the resulting speed is still 0 km/hr, the parametrised default car speed is used (e.g. 50 km/hr), and if the speed is still below 15 km/hr, we set the max speed to 15 km/hr. 
 
 The TomTom congestion data could be used via the TomTom network (which will be described later on this page) or added to the OSM network. However, the TomTom segments do not directly link to the OSM segments and should, therefore, be linked. Linking both networks will be done [geographically](https://github.com/ObjectVision/GeoDMS/wiki/Connect_info) with a parameterised search distance. However, to prevent linking a TomTom motorway with a closer parallel road in the OSM network, we first divided up the network into motorways, majorways (primary, primary link, secondary, secondary link) and streets (not motor or majorway). 
-
+ 
 ### Preparing TomTom
 
 per parameterised time (morning, noon, late evening), per moment (weekday, weekend, week, free, individual days)
