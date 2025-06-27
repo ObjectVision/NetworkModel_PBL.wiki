@@ -27,7 +27,7 @@ Several settings are available in the `/ModelParameters`, such as the origin and
 # How to run the model
 1. First, check all values in ModelParameters; the advanced setting can be skipped. If changed, reload the configuration (alt + r)
 2. Generate pre-processed data in `/MakeUnlinkedData/PublicTransportNet/Generate_PT_FSS`. The MakeUnlinkedData location manages buttons that enable the creation or recreation of pre-processed data. To generate the required pre-processed data, double-click any items available in the CreateFiles container. When all items are ready (the screen will show 'Ready' for every parameter), reload the configuration (alt + r)
-3. To generate output files, activate the requested output in '/NetworkSetup/ConfigurationPerRegio/Generate_Output'
+3. To generate output files, activate the requested output in `/NetworkSetup/ConfigurationPerRegio/Generate_Output`.
 
 
 # Hardware requirements
