@@ -4,5 +4,4 @@ This page describes the network model that simulates public transport, car, bike
 - [[Private transport]]
   - [[Network optimisation]]
 - [[Public transport]]
-
 - [[How to run the model]]
