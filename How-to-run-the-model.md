@@ -22,6 +22,17 @@ The required geographic source data can be downloaded from an SVN repository man
 # Model Configuration
 Several settings are available in the `/ModelParameters`, such as the origin and destinations set.
 
+Some important settings to check for public transport:
+- AnalyseMoment
+- orgset/destset
+- MaxOVtime / MaxTravelTime
+- Max_overstappen
+- MinimiseCriterion
+- Advanced/WachttijdThuisMeetellen
+- Advanced/OV_Voortransport_Typen
+- Advanced/OV_Natransport_Typen
+- Advanced/OV_Reis_vertrek_uren + Advanced/OV_Reis_vertrek_minuten
+
 ![image](https://github.com/user-attachments/assets/c4bf37ba-3205-4720-aba4-98ed78a474ce)
 
 # How to run the model
