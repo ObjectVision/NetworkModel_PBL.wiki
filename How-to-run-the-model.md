@@ -29,7 +29,7 @@ Some important settings to check for public transport:
 - Max_overstappen
 - MinimiseCriterion
 - Advanced/WachttijdThuisMeetellen
-- [[Advanced/OV_Voortransport_Typen + Advanced/OV_Natransport_Typen|Setup-pre post-transport-types]]
+- [[Advanced/OV_Voortransport_Typen + Advanced/OV_Natransport_Typen|Setup pre‐post transport types]]
 - Advanced/OV_Reis_vertrek_uren + Advanced/OV_Reis_vertrek_minuten
 
 ![image](https://github.com/user-attachments/assets/c4bf37ba-3205-4720-aba4-98ed78a474ce)
