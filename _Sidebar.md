@@ -3,5 +3,6 @@
 - [[Private Transport]]
   - [[Network optimisation]]
 - [[Public Transport]]
+  - [[Create routable network from GTFS files]]
   - [[Script reference]]
 - [[How to run the model]]
