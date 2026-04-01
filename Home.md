@@ -3,6 +3,7 @@ This page describes the network model that simulates public transport, car, bike
 - [[Data]]
 - [[Private transport]]
   - [[Network optimisation]]
+  - [[Decay]]
 - [[Public transport]]
   - [[Create routable network from GTFS files]]
   - [[Script reference]]
