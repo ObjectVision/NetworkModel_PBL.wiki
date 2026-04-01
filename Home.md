@@ -4,4 +4,6 @@ This page describes the network model that simulates public transport, car, bike
 - [[Private transport]]
   - [[Network optimisation]]
 - [[Public transport]]
+  - [[Create routable network from GTFS files]]
+  - [[Script reference]]
 - [[How to run the model]]
