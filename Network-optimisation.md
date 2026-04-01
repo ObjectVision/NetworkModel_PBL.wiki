@@ -1,5 +1,3 @@
-# Network optimisation
-
 After loading and filtering the road network, intermediate nodes that serve no routing purpose are removed through an iterative contraction algorithm. This reduces the number of links and nodes in the network—sometimes dramatically—while leaving shortest-path results completely unchanged. The algorithm is implemented in `CreateNetwork_Efficient_T` and applied to the OSM car, cycling, and pedestrian networks. The TomTom network is not contracted (its junction structure is already clean).
 
 ## Glossary
