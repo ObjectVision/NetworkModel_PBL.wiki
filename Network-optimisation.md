@@ -1,68 +1,94 @@
-# Glossary
-- OD-connection-road =  the link from/to an origin/destination point. Result of a connect operator.
-- NodeSet = set of nodes in the network. This is unchanged from the beginning to the end of the script
-- LinkSet = set of links between nodes in the network. This is repeatedly created in each iteration
-- JunctionFreeSection = a set of links that together form a link without junctions. 
+# Network optimisation
 
-# Detailed description
+After loading and filtering the road network, intermediate nodes that serve no routing purpose are removed through an iterative contraction algorithm. This reduces the number of links and nodes in the network—sometimes dramatically—while leaving shortest-path results completely unchanged. The algorithm is implemented in `CreateNetwork_Efficient_T` and applied to the OSM car, cycling, and pedestrian networks. The TomTom network is not contracted (its junction structure is already clean).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **NodeSet** | The set of all nodes in the network. Constant throughout all iterations. |
+| **LinkSet** | The set of links between nodes. Rebuilt in each iteration as nodes are contracted. |
+| **JunctionFreeSection (JFS)** | A sequence of consecutive links where all intermediate nodes have exactly two connecting links (i.e., they are not junctions). The whole sequence can be replaced by a single straight link. |
+| **OD-connection link** | A link connecting an origin or destination point to the nearest network node. These are added before contraction and treated as protected links. |
+| **OD-connection-road-node** | A node that is part of an OD-connection link. These nodes cannot be contracted even if they have only two connecting links. |
+
+## Overview
+
+The algorithm works through repeated passes. Each pass identifies nodes that can safely be removed (non-junctions not used by OD links), replaces the sequences of links around them with single aggregated links, and removes dead ends and duplicates. Passes continue until no further simplification is possible.
+
+The image below shows the structure before simplification. Nodes 1, 2, and 4–8 are regular network nodes; nodes 3 and 9 are OD points. Links a and c–g are regular links; b and h are OD-connection links.
 
 ![image](https://github.com/ObjectVision/AccessibilityModelling/assets/48675272/3075b579-d362-49b6-9856-cfa1a6b6b28b)
 
-_In this image, nodes 1, 2 and 4 to 8 are regular nodes in the network. Nodes 3 and 9 are OD points. Links a and c to g are regular links, and b and h are OD-links._
+## Iteration steps
 
-## Prep
-We use iterations, where Iter0 starts with the _LinkSet_src_ from the _CreateInitialLinkSet_. In later iterations, we start with the _IntermediateLinkSet_ from the previous iteration.
+### 1. Identify nodes to be deleted
 
-The unique locations are constant over the iterations. However, the _LinkSet_ is not constant across iterations, so we need a new Link_rel in the location set. In the NodeSet, which is the same domain as the _NodeSet_src_ and thus constant over the iterations, we define the nodes that can be deleted. 
+A node is a candidate for deletion if both of the following hold:
 
-## Identify WillBeDeleted nodes
-The first step is to identify the nodes that can be deleted because they are not junctions (i.e., the number of connecting links equals 2) and are not part of an OD-connection link. If a node is used in the link between an OD point and the network, it is considered an OD-connection-road-node.
+- It has **exactly two** connecting links (i.e., it is not a junction).
+- It is **not** part of an OD-connection link.
 
-In this case, junctions 6 and 7 have only 2 connecting roads and are not OD-connecting points. Therefore, they are earmarked as WillBeDeleted.
+In the example, nodes 6 and 7 meet both conditions and are marked `WillBeDeleted`. Nodes at junctions (3 or more links) and nodes touching OD-connection links are left untouched.
 
-## Identify JunctionFreeSections
-Then, we use the _NodeSet/WillBeDeleted_ to identify which links in the _LinkSet_ are part of the _JunctionFreeSection_. 
-- IsPartOfJunctionFreeSection is defined as the F1 **OR** the F2 WillBeDeleted. 
-- IsInsideJunctionFreeSection is defined as the F1 **AND** the F2 WillBeDeleted.
-- IsOnBorderOfJunctionFreeSection is defined as IsPartOfJunctionFreeSection **AND NOT** IsInsideJunctionFreeSection.
-- IsFinalLink = UnchangedLink, which are those links that will not change.
+### 2. Identify JunctionFreeSections
 
-In this case, links e, f, and g are IsPartOfJunctionFreeSection. Meanwhile, link f is the only one earmarked as IsInsideJunctionFreeSection. Furthermore, links e and g are IsOnBorderOfJunctionFreeSection.
+Using the `WillBeDeleted` flag, each link is classified:
 
-## LinksInsideJunctionFreeSection
-This is a subset of all links inside the JFS, as defined in the NodeSet. In our case, only link f is included. 
-We check these links using the connected_parts-operator, which links are together one JFS. 
+- **IsPartOfJunctionFreeSection**: at least one endpoint (`F1` or `F2`) will be deleted.
+- **IsInsideJunctionFreeSection**: both endpoints will be deleted.
+- **IsOnBorderOfJunctionFreeSection**: part of a JFS, but not fully inside (i.e., one endpoint is a real junction or OD node).
+- **IsFinalLink** (= UnchangedLink): neither endpoint will be deleted; these links remain as-is.
 
-## ConnectorLink
-This set comprises all the links on the edges of the JFS, in this case, links _e_ and _g_. Here, we see which node will be deleted or connected to the unchanged link. 
+In the example, links e, f, and g are part of the JFS. Link f is fully inside; links e and g are on the border.
 
-## JunctionFreeSection
-From the connected parts in LinksInsideJunctionFreeSection, we derive the distinct JunctionFreeSections. Here, we find the Connectorlinks on either side of the JFS and collect the relevant attributes from those links (e.g., impedance and length). Furthermore, we create new F1 and F2 of the endpoints for the two connector links. In our example, from link _e_, node _4_ is the endpoint, and from link _g_, node _8_ is the endpoint. 
+### 3. Find connected JunctionFreeSection components
 
-We now aggregate the collected attribute values from the connector links with the links inside the JFS. We have a new link, a straight line with all the attributes correctly aggregated. In our example, it is a link from node _4_ to node _8_. 
+Within the set of links that are inside a JFS, `connected_parts` is used to group links that belong to the same contiguous section. Each group forms one JFS that will be replaced by a single link.
+
+### 4. Aggregate border links into a new link
+
+For each JFS, the two border links (one on each end) are identified. Their outer endpoints—the ones attached to real junctions—become the endpoints of the replacement link. Impedances and distances from all links in the JFS (border links plus interior links) are summed to produce the aggregated impedance and length of the new single link.
+
+In the example, the JFS consisting of links e, f, and g is replaced by a single link from node 4 to node 8.
 
 ![image](https://github.com/ObjectVision/AccessibilityModelling/assets/48675272/354834e4-b9fa-46f2-880d-3b200e61511e)
 
-## LinkSet_cleanedForJFS
-Now, we combine the unchanged links with the new straight-line JFS.  
-At this point, we check for dead ends. If this domain's F1 and F2 only occur once in the NodeSet and it is not an OD-point, we earmark the link as ToBeOmitted. In the example, nodes _1_ and _4_ are used. 
-- We also check if a link is connected with itself if `F1 == F2`. 
-- And lastly, we check and remove duplicates when collapsed, and . N.B., at the moment, regardless of its direction.
 
-## IntermediateLinkSet
-From the LinkSet_cleanedForJFS, we omit all the links that are dead ends, duplicates, or connected with themselves.
+### 5. Clean up dead ends, self-loops, and duplicates
+
+After merging the JFS, the resulting link set is checked for:
+
+- **Dead ends**: a node that appears only once as `F1` or `F2` across all links and is not an OD point. Links leading to such nodes are flagged `ToBeOmitted`.
+- **Self-loops**: links where `F1 == F2` after contraction are removed.
+- **Duplicates**: when two links connect the same pair of nodes after collapsing, duplicates are removed (currently regardless of direction).
+
+The remaining links form the `IntermediateLinkSet` for the next iteration.
 
 ![image](https://github.com/ObjectVision/AccessibilityModelling/assets/48675272/db4c01d1-492f-431f-918d-17ae28d77643)
 
-## Repeat
-Again, look for JunctionFreeSections and simplify them. Clean and look for dead ends, duplicates and connections with itself. 
+### 6. Repeat until stable
 
-Continue until no further cleaning is required. 
+The process repeats—finding new JunctionFreeSections in the updated link set, aggregating them, cleaning up—until no further deletions are possible. The number of iterations is configurable via `ModelParameters/Advanced/NumberOfItersForNetworkCleanUp` (default: 10).
+
+The final network after all passes is shown below. Of the original 9 nodes, only 4 remain.
 
 ![image](https://github.com/ObjectVision/AccessibilityModelling/assets/48675272/f06d0238-ed95-4d04-a886-a429c05aa519)
 
-_From the original 9 nodes, only 4 remain._
+## Aggregated attributes
 
+When a JFS is collapsed, all link attributes are aggregated across the constituent links:
 
+- **Impedance**: summed (total travel time over the section)
+- **Distance**: summed (total length in km)
+- **Geometry**: replaced by a straight line between the two outer endpoints (used for display only; routing uses the aggregated impedance, not geometry)
+
+For the TomTom network, multiple impedance types (MorningRush, NoonRush, LateEveningRush, Freeflow) are all aggregated simultaneously, so the contracted network retains all time-period variants.
+
+## Connectivity filter
+
+Before contraction begins, the network is filtered to retain only the largest connected component. Disconnected subnetworks—islands in the road graph that cannot be reached from the main network—are identified using `connected_parts` and removed. This ensures that routing always operates on a fully connected graph, and that OD points are not silently assigned to an isolated subnetwork.
+
+For TomTom, this check is performed on the `Junctions`-based graph using `Check_Connectiveness_T` before the OD links are added.
 
 
