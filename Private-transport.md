@@ -47,7 +47,7 @@ These values apply for walking and cycling as well (with equivalent defaults). T
 
 > There is also a variant for junctions where all connected roads are slow roads (≤ 30 km/h, `IsLangzaamRijdendVerkeerWeg`), where a lower or zero penalty may be more appropriate (e.g., residential areas where stopping at every side street is unnecessary). This logic is implemented but currently set to 0 s for all slow-road junction types.
 
-### [[Network optimisation]]
+### Network optimisation
 
 After filtering to the connected subnetwork and adding OD connection links, the network is simplified using an iterative contraction algorithm. This removes intermediate nodes that are not junctions and merges their links into single longer links, reducing the network size without affecting routing results. See the [[Network optimisation]] page for a detailed description.
 
