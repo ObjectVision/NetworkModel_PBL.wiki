@@ -2,6 +2,7 @@
 - [[Data]]
 - [[Private Transport]]
   - [[Network optimisation]]
+  - [[Decay]]
 - [[Public Transport]]
   - [[Create routable network from GTFS files]]
   - [[Script reference]]
