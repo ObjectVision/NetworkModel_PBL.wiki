@@ -158,59 +158,243 @@ Each valid transfer also stores `uq_c_Exit_rel` (referencing `uq_c_ToTime_Stop`,
 
 ---
 
-## Chain generation
+# Chain generation
 
-All the building blocks are now in place. The chain generation step combines left operator legs, transfers, and right operator legs to produce multi-leg journeys. This is implemented in `KetenRijger_T`. The chain combinations to be calculated are defined algorithmically in `Classifications/Ketens`.
+## Overview
 
-### Defining which chain combinations to compute
+At this point all building blocks are in place: two single-operator OD matrices (`OD_R` for regional transport and `OD_L` for NS), four sets of valid transfers connecting them, and a block-based parallelisation structure to keep memory under control. The chain generation step combines these building blocks to produce multi-leg public transport journeys. The approach is loosely based on the [RAPTOR algorithm](https://doi.org/10.1287/trsc.2014.0534); the core idea of expanding reachable stops in rounds, one transfer per round, was developed independently and later recognised in the literature.
 
-`Classifications/Ketens` starts from a `TariefGroep` of two base operators: R and L. It then iteratively extends this by combining each existing chain with each base operator, using the `Keten_T` template, up to `max_overstappen` times. This produces all strings of length one up to `max_overstappen + 1` over the alphabet {R, L}, for example: R, L, RR, RL, LR, LL, RRR, RRL, and so on. Each such string is one possible combination of single-operator legs. The `left` and `right` substrings, computed by splitting the name at `keten_breakpoint_pos`, define which previously computed result forms the left side and which new OD set forms the right side. The `transfer_name` is derived from the last character of the left string and the first character of the right string.
+The chain generation is implemented in `KetenRijger_T` and orchestrated by `KetenGeneratie_PerBlock_T`, both defined in `PublicTransport_Prep.dms`.
 
-The `ToBeCalculated` and `Toegestaan` units are currently set to the full `Keten` set, meaning all combinations up to the configured maximum number of transfers are both computed and included in the final result.
+---
 
-### Block-based parallelisation
+## Defining which chain combinations to compute
 
-To manage memory, the full set of stops is randomly permuted (using `rnd_permutation`) and divided into `NumberOfStopBlocks` chunks of size `MaxStopBlockSize`. This produces the `BlockDomain`. For each block, a separate instance of `KetenGeneratie_PerBlock_T` is created via `for_each_ne`, which limits the left-side OD rows to only those trips whose origin stop falls in the current block:
+The set of chain combinations to be computed is generated algorithmically in `Classifications/Ketens`. The two base operator types are R (regional) and L (NS). The `Keten_T` template iteratively extends a growing table of chain names by combining each existing chain with each base operator, up to `Max_overstappen` times. This produces all strings of length one up to `Max_overstappen + 1` over the two-letter alphabet {R, L}: R, L, RR, RL, LR, LL, RRR, RRL, and so on.
+
+Each chain name encodes its join structure. The string is split at `keten_breakpoint_pos` into a `left` and a `right` substring. The left substring identifies which previously computed result forms the left operand of the next join step. The right substring identifies which single-operator OD set forms the right operand. The `transfer_name` is derived from the last character of the left string and the first character of the right string, determining which of the four transfer sets to use. For example, the chain `RL` has left `R`, right `L`, and transfer `Transfers_R_L`.
+
+The `ToBeCalculated` and `Toegestaan` units currently cover the full `Keten` set, meaning all combinations up to the configured maximum are both computed and included in the output. This is a deliberate simplification: earlier versions of the code had explicit exclusion rules (such as disallowing K directly after K, or requiring that O always follow R), but these were removed because the pricing logic in `KetenRijger_T` itself already handles invalid cost situations correctly through the R-to-O transfer time check.
+
+---
+
+## Block-based parallelisation
+
+The full set of stops is randomly permuted using `rnd_permutation` and divided into `NumberOfStopBlocks` chunks of up to `MaxStopBlockSize` stops each, forming the `BlockDomain`. For each block, a separate instance of `KetenGeneratie_PerBlock_T` is created via `for_each_ne`. Each instance restricts the left-side OD rows to only those trips whose origin stop falls in that block:
 
 ```
 L/Result := select_with_attr_by_cond(OD_L/Result,
     BlockSelections/rnd_rel[OD_L/Result/From_Stop_rel]
     / MaxStopBlockSize == BlockDomain_id)
+R/Result := select_with_attr_by_cond(OD_R/Result,
+    BlockSelections/rnd_rel[OD_R/Result/From_Stop_rel]
+    / MaxStopBlockSize == BlockDomain_id)
 ```
 
-The same block selection applies to `R/Result`. This means each block processes an independent subset of origin stops and produces an independent result, which bounds peak memory usage.
+The random permutation ensures an approximately equal distribution of stops across blocks regardless of geographic clustering. Each block computes its chains independently and in full, with access to the complete transfer sets and right-side OD sets. Only the origin side is partitioned. This means that within a block, a traveller originating from one of the block's stops can transfer to any stop in the full network and reach any destination.
 
-Within each block, all `ToBeCalculated` chains are instantiated via a second `for_each_ne` loop over `impl/ToBeCalculated_Ketens/name`, each invoking `KetenRijger_T` with the appropriate left, right, and transfer units.
+After all blocks complete, their results are unioned in `x/Write_Result` and written to a single FSS file. The filename encodes all parameters that affect the result, including the analysis date, time window, Pareto criteria, maximum number of transfers, and maximum OV time. The `PT` unit reads back from this file in read-only mode. This decoupling between writing and reading is required to avoid circular dependencies in the GeoDMS calculation graph (see [issue 965](https://github.com/ObjectVision/GeoDMS/issues/965)).
 
-After all chains have been computed, the results for all `Toegestane_Ketens` (the allowed chain types) are unioned into `ToegestaneKetens`, which undergoes a final Pareto-optimal selection before the block result is written. The OD key used at this block-level condensation is `combine_data(StarEvent2Stop, uq_c_FromTime_Stop_rel, To_Stop_rel)`, which represents a unique combination of origin departure event and destination stop. This means the model keeps at most one Pareto-optimal set of options per (departure time, origin stop, destination stop) combination, before collapsing across departure times in the per-departure-moment step.
+---
 
-All block results are then unioned into `x/Write_Result` and written to an FSS file whose name encodes the time window, analysis date, Pareto criteria, maximum number of transfers, and maximum OV time. The `PT` unit reads back from this file in read-only mode. This decoupling between writing and reading is necessary to avoid circular dependencies in the GeoDMS calculation graph.
+## The two-step join inside KetenRijger_T
 
-### Joining left, transfer, and right in KetenRijger_T
+The join in `KetenRijger_T` proceeds in two stages using `join_equal_values_uint64`, which produces a sparse representation of the Cartesian product: only pairs with matching keys are materialised.
 
-The join inside `KetenRijger_T` operates in two stages using `join_equal_values_uint64`:
+**Step 1: Join_Left_Transf**
 
-1. **`Join_Left_Transf`**: join `Left/uq_c_ToTime_Stop_rel` (the unique arrival event of each left-side trip) with `Transfers/uq_c_Exit_rel` (the exit side of each transfer). This finds all left-side trips that arrive at a stop from which a transfer is possible.
-2. **`Join_LeftT_Right`**: join the resulting `uq_c_Reboard_rel` (the reboard event of each transfer) with `Right/uq_c_FromTime_Stop_rel` (the departure event of each right-side trip). This finds all right-side trips that depart from the transfer destination at the right time.
+```
+Join_Left_Transf := join_equal_values_uint64(
+    Left/uq_c_ToTime_Stop_rel,
+    Transfers/uq_c_Exit_rel)
+```
 
-The result is a set of all possible paths from origin stops of the left set to destination stops of the right set, mediated by a single transfer. Because `join_equal_values` produces a sparse representation of the Cartesian product (only matching key pairs are materialised), this is efficient.
+This finds, for every left-side trip, all transfers whose exit event matches the arrival event of that trip. The result contains one row per (left trip, matching transfer) pair.
 
-### Level-crossing penalty
+**Step 2: Join_LeftT_Right**
 
-After computing total travel time as the sum of left travel time, transfer time, and right travel time, an optional penalty is added for transfers involving non-at-grade modes. The flag `NeedsTranferTimePenalty` is true unless both the departing mode and the boarding mode are at-grade (gelijkvloers), meaning bus, tram, or walking. Any other combination, including transfers involving metro, rail, or ferry in either direction, triggers the `OngelijkvloersPenalty`. This models the additional time needed to navigate stairs, escalators, or lifts at stations.
+```
+Join_LeftT_Right := join_equal_values_uint64(
+    Join_Left_Transf/Transfers_rel -> uq_c_Reboard_rel,
+    Right/uq_c_FromTime_Stop_rel)
+```
 
-### Validity check and Pareto filtering within KetenRijger_T
+This finds, for every (left trip, transfer) pair from step 1, all right-side trips whose departure event matches the reboard event of that transfer. The result contains one row per (left trip, transfer, right trip) combination, representing a complete two-leg journey.
 
-Two basic validity checks are applied to every path in `Join_LeftT_Right`:
+The combined journey inherits `uq_c_FromTime_Stop_rel` from the left leg (the departure of the first leg) and `uq_c_ToTime_Stop_rel` from the right leg (the arrival of the last leg). These carry forward correctly through multiple chain steps because `KetenRijger_T` is applied iteratively: the result of one R-L join becomes the left input for the next join step (e.g., producing RL-R or RL-L chains).
 
-- `IsTravelToSameStop`: the origin stop of the left leg must differ from the destination stop of the right leg.
-- `IsJourneyLongerThanAllowed`: the total travel time must not exceed `MaxOVTime`.
+---
 
-Only paths satisfying both conditions pass to the Pareto filtering step.
+## Travel time and the level-crossing penalty
 
-Pareto filtering in `KetenRijger_T` uses the attributes defined in `Classifications/KetenRijgerParetoAttr`: `Price_augm`, `resttijd_zonder_RO_overstap`, and `resttijd_zonder_NS_overstap`. The latter two are rest-time attributes that track how much time remains in the allowed journey time window after the latest potential R-to-R or NS-to-NS transfer deadline. Including these ensures that the chain joiner retains options that are sub-optimal in price or time but that allow favourable pricing combinations in a subsequent joining step.
+The raw combined travel time sums the travel times of the three components:
 
-The Pareto filter proceeds in two stages, applied to the set `Valid1` of paths that pass the validity checks. First, a pre-selection picks one good candidate per OD pair using `min_index` on the first Pareto attribute, then retains all options that are better than this candidate on at least one Pareto attribute (`pe_compared_to_good_candidate`). This pre-selection step reduces the set to a manageable size. Second, a self-join (`pareto_vergelijker`) over the remaining candidates identifies dominated options: path A dominates path B if A is less-than-or-equal on all Pareto attributes and strictly less on at least one (ties are broken by index). Dominated paths are removed.
+```
+Traveltime_wo_Penalty := Left/traveltime + Transfers/Transfer_Time + Right/traveltime
+```
+
+where `Transfers/Transfer_Time` includes both the walking time to reach the boarding stop and the waiting time until the connecting vehicle departs.
+
+An additional `OngelijkvloersPenalty` is added when the transfer involves a change in vertical level. The rule is: if both the alighting mode and the boarding mode are at-grade (gelijkvloers: bus, tram, or walking), no penalty applies. In all other cases, including transfers from or to metro, rail, or ferry, the penalty is added. This models the extra time required to navigate stairs, escalators, or lifts at stations. The `IsGelijkvloers` flag is defined per mode in `Modes.dms`.
+
+```
+NeedsTranferTimePenalty :=
+    Modes/IsGelijkvloers[from_Mode_rel] && Modes/IsGelijkvloers[to_Mode_rel]
+    ? FALSE
+    : TRUE
+
+Traveltime := NeedsTranferTimePenalty
+              ? Traveltime_wo_Penalty + OngelijkvloersPenalty
+              : Traveltime_wo_Penalty
+```
+
+---
+
+## Validity checks
+
+Before Pareto filtering, two basic validity conditions are applied to every combined path in `Join_LeftT_Right`:
+
+- `IsTravelToSameStop`: the origin stop of the left leg must differ from the destination stop of the right leg. A journey from and to the same stop is discarded even if the route in between is different.
+- `IsJourneyLongerThanAllowed`: the total travel time must not exceed `MaxOVTime`. Because each individual leg is already capped at `MaxOVTime` by the Dijkstra cut, this check mainly filters combined journeys where the transfer itself pushes the total over the limit.
+
+Only paths where both conditions are false proceed to the `Valid1` container and to Pareto filtering.
+
+---
+
+## Price calculation
+
+Price calculation for combined chains is the most intricate part of the model, because the Dutch fare system is non-linear and context-dependent. The relevant price components carried on every result row are:
+
+- `Price_I`: the fixed boarding surcharge for regional (non-NS) transport. Depends on whether the R-to-O continuation discount applies.
+- `Price_O`: the variable distance cost for regional transport. Always summed across legs.
+- `Price_L`: the NS fare, based on the tariff unit matrix for the station pair. May be recalculated as a through-fare.
+- `Price_F`: finalised NS costs from earlier chain steps that are no longer subject to recalculation.
+- `Price_T`: accumulated monetary cost of transfer walking and waiting time.
+
+### Regional boarding cost: R versus O
+
+When two regional legs are chained together, the model checks whether the transfer between them qualifies for the continuation discount. The condition is:
+
+```
+RO_overstap_toegestaan :=
+    Left_rel -> Laatste_RO_Uitstap_Tijd
+    + MaxOverstapTijdBinnenPrijsReis
+    >= Right_rel -> Instaptijd_RO
+```
+
+If the transfer happens within `MaxOverstapTijdVoorBasistarief` of the previous alight event (the default is 35 minutes), the second leg is treated as a continuation (O) rather than a new journey (R). In that case the combined boarding cost is the maximum of the two individual boarding costs rather than their sum, because the passenger only pays the higher of the two surcharges once:
+
+```
+Price_I := RO_overstap_toegestaan
+           ? max(Left_rel -> Price_I, Right_rel -> Price_I)
+           : Left_rel -> Price_I + Right_rel -> Price_I
+```
+
+The variable distance component `Price_O` is always summed regardless of transfer time.
+
+To make this check possible, every result row carries `Instaptijd_RO` (the time of the first boarding event of that leg, or null if the leg is NS) and `Laatste_RO_Uitstap_Tijd` (the time of the last alighting event, or null if NS). These timestamps are propagated through every chain step so that the check can always be made against the most recent regional alight event.
+
+### NS through-pricing
+
+When a chain contains two or more NS legs, pricing them as a single through-journey may be cheaper than pricing them separately. This is because the NS tariff unit matrix already encodes the distance-based discount for long journeys. The model handles this as follows.
+
+First, `c_NS_start_end_rel` is constructed for the combination of the first NS station of the left chain and the last NS station of the right chain. This key is used to look up `Price_NS` in `TariefEenhedenMatrix`. The check for whether the through-price should be used has two cases:
+
+- If `NS_overstap_zeker` is true (the left chain ends with L and the right chain starts with L, meaning consecutive NS legs with no regional leg in between), the through-price is always used: `Price_L := Price_NS`.
+- Otherwise, if `NS_overstap_mogelijk` is true (both sides have NS legs but the chain is mixed), the through-price is used only if the transfer is within `MaxOverstapTijdBinnenPrijsReis` and the through-price is actually lower: `NS_overstap_voordelig := NS_overstap_toegestaan && Price_NS < Left_rel->Price_L + Right_rel->Price_L`.
+
+When the through-price is not used, the left NS cost is moved into `Price_F` (finalised costs, no longer subject to recalculation in subsequent steps), and `Price_L` takes the value of the right leg only.
+
+The `First_NS_Station` and `Last_NS_Station` attributes are propagated through every chain step so that through-pricing can be applied again in the next joining step if another NS leg is appended.
+
+### Final price assembly
+
+The total monetary price and augmented price are assembled as:
+
+```
+Price      := Price_I + Price_O    (regional components)
+           + Price_L               (NS component)
+           + Price_F               (finalised NS from earlier steps)
+
+Price_augm := Price + Price_T      (adds transfer walking and waiting costs)
+```
+
+`Price_augm` is the attribute used for Pareto comparison, not `Price` directly, because it incorporates the time cost of transfers. This ensures that when minimising price, the model does not select routes with unrealistically long or costly transfers simply because the ticket price is marginally lower.
+
+---
+
+## The rest-time attributes
+
+Two additional attributes, `resttijd_zonder_NS_overstap` and `resttijd_zonder_RO_overstap`, are included in the Pareto comparison at the chain-joining stage. These represent the amount of time remaining in the journey window before the last potential NS or regional transfer deadline expires. Concretely:
+
+```
+resttijd_zonder_NS_overstap :=
+    LaatsteAankomstMoment - (Laatste_NS_Uitstap_Tijd + MaxOverstapTijdBinnenPrijsReis)
+```
+
+The rationale for including these is that two chains may be identical in `Price_augm` at the current joining step, but one of them may have a later NS alight time that would prevent a favourable through-pricing option from being applied in the next step. Without the rest-time attributes in the Pareto comparison, that option would be pruned too early. By including rest time as a Pareto dimension, the chain joiner retains options that are slightly worse in price but preserve the possibility of advantageous pricing later in the chain.
+
+---
+
+## Pareto filtering within KetenRijger_T
+
+The Pareto filtering inside `KetenRijger_T` operates on the `Valid1` set and uses `KetenRijgerParetoAttr` as the set of comparison dimensions: `Price_augm`, `resttijd_zonder_RO_overstap`, and `resttijd_zonder_NS_overstap`.
+
+The filtering proceeds in two stages to avoid a full pairwise comparison across the entire `Valid1` set, which can be very large:
+
+**Stage 1: pre-selection**
+
+For each OD pair (identified by the combined `uq_c_FromTime_Stop_rel` and `uq_c_ToTime_Stop_rel`), a single good candidate is identified using `min_index` on the first Pareto attribute:
+
+```
+good_candidate_of_OD[OD_pair] := min_index(Price_augm, OD_pair_rel)
+```
+
+Every option that is not better than this candidate on at least one Pareto dimension is eliminated:
+
+```
+pe_compared_to_good_candidate :=
+    Price_augm < good_candidate -> Price_augm
+    OR resttijd_zonder_RO_overstap < good_candidate -> resttijd_zonder_RO_overstap
+    OR resttijd_zonder_NS_overstap < good_candidate -> resttijd_zonder_NS_overstap
+```
+
+Note that for rest-time attributes, smaller is better (less remaining time is worse), so the pre-selection retains options that are better, i.e. have smaller values, on at least one dimension compared to the good candidate. Options that are strictly dominated by the good candidate on all dimensions are discarded. This pre-selection dramatically reduces the size of `Valid2`, the set passed to the full Pareto comparison.
+
+**Stage 2: full pairwise Pareto comparison**
+
+A self-join of `Valid2` on `OD_pair_rel` is performed via `join_equal_values_uint64`. For every pair (A, B) belonging to the same OD pair, the relation checks whether A dominates B: A is at least as good as B on all Pareto dimensions and strictly better on at least one. Ties are broken by index to ensure a unique winner when two options are identical on all dimensions:
+
+```
+is_less_or_equal := Price_augm[A] <= Price_augm[B]
+                    AND resttijd_RO[A] <= resttijd_RO[B]
+                    AND resttijd_NS[A] <= resttijd_NS[B]
+
+is_equal := Price_augm[A] == Price_augm[B]
+            AND resttijd_RO[A] == resttijd_RO[B]
+            AND resttijd_NS[A] == resttijd_NS[B]
+
+is_less  := is_less_or_equal AND (NOT is_equal OR index(A) < index(B))
+```
+
+Option B is removed if any other option A exists with `is_less` true for the pair (A, B). The surviving options form the Pareto-optimal front for each OD pair.
+
+---
+
+## Block-level condensation and final Pareto selection
+
+Within each block, after all `ToBeCalculated` chains have been computed and their `Toegestaan` results unioned into `ToegestaneKetens`, a further Pareto selection is applied before writing to the FSS file. At this level, the OD key is:
+
+```
+OD_pair_key := combine_data(StarEvent2Stop,
+    uq_c_FromTime_Stop_rel, To_Stop_rel)
+```
+
+Note that this key uses `To_Stop_rel` (the destination stop) rather than `uq_c_ToTime_Stop_rel` (the destination time-stop event). This means the block-level condensation collapses across different arrival times at the same destination stop, retaining only Pareto-optimal options per (departure event, destination stop) combination. The arrival time is still preserved in `uq_c_ToTime_Stop_rel` and carried through to the per-departure-moment analysis.
+
+The Pareto attributes at the block level are `FinalParetoAttr`, which is derived from `CandidateParetoAttr` according to `ModelParameters/MinimiseCriteria`. Typical values are `Price_augm` and `TravelTime`, or just one of the two. This is the configuration that ultimately determines what "optimal" means in the output.
+
+After the block-level Pareto selection, results from all blocks are unioned and written to the FSS file. The `PT` unit then reads this file as the input for the per-departure-moment analysis in `PerVetrekMoment_T`.
 
 ---
 
