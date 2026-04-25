@@ -1,3 +1,30 @@
+# Public transport
+
+This page describes the methodology, algorithms, and configuration of
+the public transport (PT) component of the model. The presentation
+loosely follows the data flow: from input GTFS data via operator-specific
+OD matrices and transfers through the chain joiner to the final
+per-departure-moment output.
+
+## Contents
+
+- [Introduction](#introduction)
+- [Dutch public transport price model](#dutch-public-transport-price-model)
+- [The time-expanded graph and the NodeSet](#the-time-expanded-graph-and-the-nodeset)
+- [Create OD-matrices per operator](#create-od-matrices-per-operator)
+- [Transfers](#transfers)
+- [Chain generation](#chain-generation)
+- [Pre- and post-transport connections](#pre--and-post-transport-connections)
+- [Direct walking and cycling](#direct-walking-and-cycling)
+- [Block parallelisation](#block-parallelisation)
+- [Important model parameters](#important-model-parameters)
+
+See also: [Create routable network from GTFS files](https://github.com/ObjectVision/NetworkModel_PBL/wiki/Create-routable-network-from-GTFS-files) ·
+[Public transport: script reference](https://github.com/ObjectVision/NetworkModel_PBL/wiki/Public-transport-script-reference) ·
+[Decay](https://github.com/ObjectVision/NetworkModel_PBL/wiki/Decay)
+
+---
+
 ## Introduction
 
 To simulate public transport trips, the model combines timetables with pre- and post-transport legs (for example, walking from the origin to the first public transport stop, and walking from the last stop to the destination), and it facilitates waiting at stops and transferring from one line or operator to another. Simulating public transport differs fundamentally from simulating car or bicycle travel, because departure time matters: there is a third dimension of time on top of the 2D spatial component. A traveller cannot board a bus that has already left, and waiting costs time.
